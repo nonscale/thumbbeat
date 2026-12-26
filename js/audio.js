@@ -29,6 +29,18 @@ export class RhythmAudio {
     return this.ctx ? this.ctx.currentTime : 0;
   }
 
+  /**
+   * 기기 오디오 출력 버퍼 지연(초) 추정치
+   */
+  get outputLatency() {
+    if (!this.ctx) return 0;
+    const out = Number(this.ctx.outputLatency);
+    if (Number.isFinite(out) && out > 0 && out < 0.3) return out;
+    const base = Number(this.ctx.baseLatency);
+    if (Number.isFinite(base) && base > 0 && base < 0.3) return base;
+    return 0;
+  }
+
   setMuted(muted) {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
@@ -41,7 +53,7 @@ export class RhythmAudio {
   }
 
   /**
-   * 왼손 정박 타격음 (묵직한 우드블록 / 로우 톰)
+   * 왼손 정박 타격음 (따뜻하고 묵직한 우드블록)
    */
   playLeftBeat(time = null) {
     if (!this.ctx || this.muted) return;
@@ -50,8 +62,8 @@ export class RhythmAudio {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(190, t);
-    osc.frequency.exponentialRampToValueAtTime(72, t + 0.09);
+    osc.frequency.setValueAtTime(195, t);
+    osc.frequency.exponentialRampToValueAtTime(75, t + 0.09);
 
     gain.gain.setValueAtTime(0.55, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
@@ -63,7 +75,7 @@ export class RhythmAudio {
   }
 
   /**
-   * 오른손 쪼개기 타격음 (명료한 실버 림샷 / 하이 우드 클릭)
+   * 오른손 쪼개기 타격음 (명료한 하이 우드 클릭)
    */
   playRightTap(accent = false, time = null) {
     if (!this.ctx || this.muted) return;
@@ -72,7 +84,7 @@ export class RhythmAudio {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sine';
-    const startFreq = accent ? 980 : 820;
+    const startFreq = accent ? 960 : 810;
     osc.frequency.setValueAtTime(startFreq, t);
     osc.frequency.exponentialRampToValueAtTime(340, t + 0.055);
 
@@ -84,14 +96,13 @@ export class RhythmAudio {
     osc.start(t);
     osc.stop(t + 0.07);
 
-    // 맑은 어택 트랜지언트
     const clickOsc = this.ctx.createOscillator();
     const clickGain = this.ctx.createGain();
     clickOsc.type = 'triangle';
-    clickOsc.frequency.setValueAtTime(2200, t);
-    clickOsc.frequency.exponentialRampToValueAtTime(900, t + 0.018);
+    clickOsc.frequency.setValueAtTime(2100, t);
+    clickOsc.frequency.exponentialRampToValueAtTime(880, t + 0.018);
 
-    clickGain.gain.setValueAtTime(0.18, t);
+    clickGain.gain.setValueAtTime(0.16, t);
     clickGain.gain.exponentialRampToValueAtTime(0.001, t + 0.02);
 
     clickOsc.connect(clickGain);
@@ -101,7 +112,7 @@ export class RhythmAudio {
   }
 
   /**
-   * 가이드 메트로놈 클릭 (1박자 기준, 마디 첫 박 강조)
+   * 가이드 메트로놈 클릭 (1박자 기준)
    */
   playMetronomeClick(time, isDownbeat = false) {
     if (!this.ctx || this.muted || !this.metronomeEnabled) return;
@@ -112,7 +123,7 @@ export class RhythmAudio {
     osc.frequency.setValueAtTime(isDownbeat ? 1320 : 880, time);
     osc.frequency.exponentialRampToValueAtTime(isDownbeat ? 660 : 440, time + 0.03);
 
-    gain.gain.setValueAtTime(isDownbeat ? 0.24 : 0.14, time);
+    gain.gain.setValueAtTime(isDownbeat ? 0.25 : 0.15, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
 
     osc.connect(gain);
@@ -131,33 +142,12 @@ export class RhythmAudio {
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(isBeatStart ? 620 : 520, time);
-    gain.gain.setValueAtTime(isBeatStart ? 0.1 : 0.08, time);
+    gain.gain.setValueAtTime(isBeatStart ? 0.11 : 0.09, time);
     gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
 
     osc.connect(gain);
     gain.connect(this.masterGain);
     osc.start(time);
     osc.stop(time + 0.035);
-  }
-
-  /**
-   * 미스/오타 피드백음 (낮고 절제된 둔탁음)
-   */
-  playMiss() {
-    if (!this.ctx || this.muted) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(135, t);
-    osc.frequency.linearRampToValueAtTime(95, t + 0.09);
-
-    gain.gain.setValueAtTime(0.11, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
-
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(t);
-    osc.stop(t + 0.11);
   }
 }

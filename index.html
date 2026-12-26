@@ -57,6 +57,7 @@
       <div class="action-group">
         <button id="displayModeBtn" class="btn btn-ghost" type="button" title="표시 방식 전환">음표+과일</button>
         <button id="handModeBtn" class="btn btn-ghost" type="button" title="손 조작 방식">양엄지</button>
+        <button id="syncBtn" class="btn btn-ghost" type="button" title="터치 싱크 맞춤">싱크</button>
         <button id="settingsBtn" class="btn btn-ghost" type="button" aria-label="설정">설정</button>
         <button id="fullscreenBtn" class="btn btn-ghost" type="button" aria-label="전체화면">전체</button>
         <button id="playToggleBtn" class="btn btn-primary" type="button">시작</button>
@@ -90,22 +91,21 @@
         </div>
       </section>
 
-      <!-- 중앙 무대: 패턴 선택 바 + 진행 바 + 메인 원형 분할 & 음표 & 과일 -->
+      <!-- 중앙 무대: 패턴 선택 바 + 진행 바 + 메인 카드 + 다가오는 리듬 레인 -->
       <section class="center-stage" aria-label="리듬 패턴 및 악보 무대">
-        <!-- 상단 8개 미니 패턴 선택 스트립 -->
         <div id="patternStrip" class="pattern-strip" role="listbox" aria-label="박자 분할 패턴 목록"></div>
 
-        <!-- 독자 스테이지 진행률 트랙 -->
         <div class="stage-progress-row">
           <div class="stage-progress-track" aria-hidden="true">
             <div id="stageProgressFill" class="stage-progress-fill"></div>
           </div>
-          <span id="stageProgressText" class="stage-progress-text">대기 중</span>
+          <span id="stageProgressText" class="stage-progress-text">0 / 84박</span>
         </div>
 
         <!-- 메인 포커스 카드 -->
         <div class="focus-card">
           <div id="countInOverlay" class="countin-overlay hidden">4</div>
+          <div id="nextPatternBadge" class="next-pattern-badge hidden">다음: 🍎 사과</div>
 
           <div class="focus-left">
             <div class="focus-meta">
@@ -131,6 +131,11 @@
 
             <p id="patternTip" class="pattern-tip">왼엄지와 오른엄지가 동시에 딱 1번 만납니다.</p>
           </div>
+        </div>
+
+        <!-- 다가오는 노트 타임라인 레인 -->
+        <div class="lane-wrap" aria-label="다가오는 박자 타임라인">
+          <canvas id="rhythmLane" class="rhythm-lane"></canvas>
         </div>
 
         <!-- 하단 정확도 / 오프셋 요약 바 -->
@@ -169,6 +174,19 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- 원터치 싱크 측정 모달 -->
+  <div id="syncModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+    <div class="modal-panel sync-panel">
+      <div class="modal-head">
+        <h2 id="syncTitle">터치 싱크 자동 맞춤</h2>
+        <button id="closeSyncBtn" class="icon-mini-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+      <p class="sync-desc">클릭 소리에 맞춰 아래 패드를 4번 두드리면 기기·블루투스 지연을 자동 보정합니다.</p>
+      <div id="syncStatusText" class="sync-status">현재 보정값: 0 ms</div>
+      <button id="syncTapArea" class="sync-tap-area" type="button">여기를 눌러 시작 및 박자 맞추기</button>
+    </div>
   </div>
 
   <!-- 스테이지 완주 결과 모달 -->
@@ -226,7 +244,7 @@
 
         <label class="setting-row">
           <span>터치 오프셋 보정 (<strong id="calValueLabel">0 ms</strong>)</span>
-          <input id="calibrationSlider" type="range" min="-120" max="120" step="5" value="0" />
+          <input id="calibrationSlider" type="range" min="-180" max="180" step="5" value="0" />
         </label>
 
         <label class="setting-row toggle-row">
@@ -253,7 +271,7 @@
           최고 점수: <strong id="bestScoreValue">0</strong> · 최대 콤보: <strong id="bestComboValue">0</strong>
         </div>
         <div class="privacy-note">
-          ThumbBeat v1.0 · 모든 연습 기록은 기기 내부에만 저장되며 개인정보를 외부로 전송하지 않습니다.
+          ThumbBeat v1.1 · 모든 연습 기록은 기기 내부에만 저장되며 개인정보를 외부로 전송하지 않습니다.
         </div>
       </div>
     </div>

@@ -1,8 +1,7 @@
 /**
  * ThumbBeat 앱 컨트롤러
  * - 멀티터치(pointerId) 독립 좌/우 엄지 패드 + 햅틱 피드백
- * - 키보드 단축키(F/Space: 왼손, J/Enter: 오른손)
- * - 스테이지 완주 결과 리포트 + 표시/손 모드 + LocalStorage 저장
+ * - 다가오는 노트 타임라인 레인(Canvas) + 다음 패턴 예고 + 원터치 싱크 측정
  */
 
 import { RHYTHM_PATTERNS, STAGE_PRESETS } from './patterns.js';
@@ -36,13 +35,16 @@ class ThumbBeatApp {
     this.leftPointers = new Set();
     this.rightPointers = new Set();
 
+    this.hitPulses = []; // 타임라인 히트 링 이펙트
+    this.syncSession = null;
+
     this.engine = new RhythmEngine(this.audio, {
       onStateChange: (state, stats) => this.handleEngineState(state, stats),
       onCountIn: (count) => this.renderCountIn(count),
-      onPatternChange: (pattern, beatInPat, preset, absBeat, totalBeats) =>
-        this.handlePatternChange(pattern, beatInPat, preset, absBeat, totalBeats),
-      onPhase: (phase, sliceIdx, pattern, absBeat, totalBeats) =>
-        this.handlePhase(phase, sliceIdx, pattern, absBeat, totalBeats),
+      onPatternChange: (pattern, beatInPat, preset, absBeat, totalBeats, nextPat) =>
+        this.handlePatternChange(pattern, beatInPat, preset, absBeat, totalBeats, nextPat),
+      onPhase: (phase, sliceIdx, pattern, exactBeat, totalBeats, notes) =>
+        this.handlePhase(phase, sliceIdx, pattern, exactBeat, totalBeats, notes),
       onJudge: (payload) => this.handleJudge(payload)
     });
 
@@ -51,6 +53,7 @@ class ThumbBeatApp {
     this.buildPatternStrip();
     this.bindEvents();
     this.renderFocusPattern(this.activePattern, -1, 0);
+    this.drawRhythmLane(0, []);
     this.registerServiceWorker();
   }
 
@@ -66,6 +69,7 @@ class ThumbBeatApp {
       scoreValue: document.getElementById('scoreValue'),
       displayModeBtn: document.getElementById('displayModeBtn'),
       handModeBtn: document.getElementById('handModeBtn'),
+      syncBtn: document.getElementById('syncBtn'),
       settingsBtn: document.getElementById('settingsBtn'),
       fullscreenBtn: document.getElementById('fullscreenBtn'),
       playToggleBtn: document.getElementById('playToggleBtn'),
@@ -83,6 +87,7 @@ class ThumbBeatApp {
       stageProgressFill: document.getElementById('stageProgressFill'),
       stageProgressText: document.getElementById('stageProgressText'),
       countInOverlay: document.getElementById('countInOverlay'),
+      nextPatternBadge: document.getElementById('nextPatternBadge'),
       patternIndexTag: document.getElementById('patternIndexTag'),
       patternNameText: document.getElementById('patternNameText'),
       mainPieContainer: document.getElementById('mainPieContainer'),
@@ -94,6 +99,7 @@ class ThumbBeatApp {
       fruitName: document.getElementById('fruitName'),
       syllableStrip: document.getElementById('syllableStrip'),
       patternTip: document.getElementById('patternTip'),
+      rhythmLane: document.getElementById('rhythmLane'),
 
       perfectCount: document.getElementById('perfectCount'),
       goodCount: document.getElementById('goodCount'),
@@ -101,6 +107,11 @@ class ThumbBeatApp {
       accuracyRate: document.getElementById('accuracyRate'),
       footerProgress: document.getElementById('footerProgress'),
       offsetReadout: document.getElementById('offsetReadout'),
+
+      syncModal: document.getElementById('syncModal'),
+      closeSyncBtn: document.getElementById('closeSyncBtn'),
+      syncStatusText: document.getElementById('syncStatusText'),
+      syncTapArea: document.getElementById('syncTapArea'),
 
       settingsModal: document.getElementById('settingsModal'),
       closeSettingsBtn: document.getElementById('closeSettingsBtn'),
@@ -176,6 +187,7 @@ class ThumbBeatApp {
     this.el.modalDisplayMode.value = this.displayMode;
     this.el.calibrationSlider.value = calibrationMs;
     this.el.calValueLabel.textContent = `${calibrationMs} ms`;
+    this.el.syncStatusText.textContent = `현재 보정값: ${calibrationMs} ms`;
     this.el.metronomeToggle.checked = metronome;
     this.el.guideToggle.checked = guide;
     this.el.hapticToggle.checked = this.hapticEnabled;
@@ -286,6 +298,25 @@ class ThumbBeatApp {
       }
     });
 
+    window.addEventListener('resize', () => {
+      if (!this.engine.isRunning) this.drawRhythmLane(0, []);
+    });
+
+    // 싱크 모달
+    this.el.syncBtn.addEventListener('click', () => {
+      if (this.engine.isRunning) this.engine.stop();
+      this.resetSyncModal();
+      this.el.syncModal.classList.remove('hidden');
+    });
+    this.el.closeSyncBtn.addEventListener('click', () => {
+      this.el.syncModal.classList.add('hidden');
+      this.syncSession = null;
+    });
+    this.el.syncTapArea.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.handleSyncTap();
+    });
+
     // 설정 모달
     this.el.settingsBtn.addEventListener('click', () => {
       this.el.settingsModal.classList.remove('hidden');
@@ -306,10 +337,7 @@ class ThumbBeatApp {
       this.syncDisplayModeUI();
     });
     this.el.calibrationSlider.addEventListener('input', (e) => {
-      const ms = Number(e.target.value);
-      this.engine.setCalibration(ms);
-      this.el.calValueLabel.textContent = `${ms} ms`;
-      this.saveState({ calibrationMs: ms });
+      this.applyCalibrationValue(Number(e.target.value));
     });
     this.el.metronomeToggle.addEventListener('change', (e) => {
       this.audio.setMetronome(e.target.checked);
@@ -327,6 +355,7 @@ class ThumbBeatApp {
       const theme = e.target.checked ? 'ink' : 'paper';
       document.body.setAttribute('data-theme', theme);
       this.saveState({ theme });
+      if (!this.engine.isRunning) this.drawRhythmLane(0, []);
     });
 
     // 결과 모달
@@ -357,6 +386,64 @@ class ThumbBeatApp {
         // 일부 모바일 브라우저 미지원 시 무시
       }
     });
+  }
+
+  applyCalibrationValue(ms) {
+    const clamped = Math.max(-180, Math.min(180, Math.round(ms / 5) * 5));
+    this.engine.setCalibration(clamped);
+    this.el.calibrationSlider.value = clamped;
+    this.el.calValueLabel.textContent = `${clamped} ms`;
+    this.el.syncStatusText.textContent = `현재 보정값: ${clamped} ms`;
+    this.saveState({ calibrationMs: clamped });
+  }
+
+  resetSyncModal() {
+    this.syncSession = null;
+    this.el.syncStatusText.textContent = `현재 보정값: ${this.engine.calibrationMs} ms`;
+    this.el.syncTapArea.textContent = '여기를 1번 눌러 싱크 측정 시작';
+  }
+
+  async handleSyncTap() {
+    await this.audio.init();
+    const now = this.audio.currentTime;
+
+    if (!this.syncSession) {
+      const interval = 1.0; // 60 BPM
+      const base = now + 0.35;
+      const targets = [];
+      for (let i = 0; i < 6; i++) {
+        const t = base + i * interval;
+        this.audio.playMetronomeClick(t, i === 0);
+        targets.push(t);
+      }
+      this.syncSession = { targets, offsets: [], active: true };
+      this.el.syncTapArea.textContent = '소리("똑, 똑, 똑, 똑")에 맞춰 4번 탭하세요!';
+      this.el.syncStatusText.textContent = '측정 중 (0 / 4)';
+      return;
+    }
+
+    this.audio.playRightTap(true);
+    const heardNow = now - this.audio.outputLatency;
+    // 가장 가까운 타겟 비트(1~5번 클릭)와 오차 계산
+    let bestDiff = Infinity;
+    for (const t of this.syncSession.targets) {
+      const d = heardNow - t;
+      if (Math.abs(d) < Math.abs(bestDiff)) bestDiff = d;
+    }
+    if (Math.abs(bestDiff) < 0.35) {
+      this.syncSession.offsets.push(bestDiff * 1000);
+    }
+
+    const cnt = this.syncSession.offsets.length;
+    this.el.syncStatusText.textContent = `측정 중 (${cnt} / 4)`;
+
+    if (cnt >= 4) {
+      const avg = this.syncSession.offsets.reduce((a, b) => a + b, 0) / cnt;
+      this.applyCalibrationValue(avg);
+      this.el.syncStatusText.textContent = `완료! 자동 보정값: ${this.engine.calibrationMs} ms`;
+      this.el.syncTapArea.textContent = '다시 측정하려면 누르세요';
+      this.syncSession = null;
+    }
   }
 
   bindPadPointer(padEl, hand, pointerSet) {
@@ -415,11 +502,14 @@ class ThumbBeatApp {
   handleEngineState(state, stats) {
     if (state === 'running') {
       this.el.playToggleBtn.textContent = '정지';
+      this.hitPulses = [];
       this.updateStatsUI(stats);
     } else {
       this.el.playToggleBtn.textContent = '시작';
       this.renderCountIn(0);
+      this.el.nextPatternBadge.classList.add('hidden');
       this.renderFocusPattern(this.activePattern, -1, 0);
+      this.drawRhythmLane(0, []);
       const isNewRecord = this.persistRecords(stats);
       if (state === 'completed') {
         this.updateProgressUI(this.engine.getTotalStageBeats(), this.engine.getTotalStageBeats());
@@ -455,12 +545,22 @@ class ThumbBeatApp {
     }
   }
 
-  handlePatternChange(pattern, _beatInPat, _preset, absBeat, totalBeats) {
+  handlePatternChange(pattern, beatInPat, preset, absBeat, totalBeats, nextPat) {
     this.activePattern = pattern;
     const beatDots = this.el.leftBeatCounter.querySelectorAll('.b-dot');
     const b4 = ((absBeat % 4) + 4) % 4;
     beatDots.forEach((d, idx) => d.classList.toggle('active', idx === b4));
     this.updateProgressUI(absBeat + 1, totalBeats);
+
+    // 다음 패턴이 다르면 2박 전부터 예고 배지 표시
+    const remainingInPat = preset.beatsPerPattern - beatInPat;
+    if (nextPat && nextPat.id !== pattern.id && remainingInPat <= 2) {
+      this.el.nextPatternBadge.textContent = `다음: ${nextPat.fruit.emoji} ${nextPat.fruit.name}`;
+      this.el.nextPatternBadge.classList.remove('hidden');
+    } else {
+      this.el.nextPatternBadge.classList.add('hidden');
+    }
+
     this.renderFocusPattern(pattern, 0, 0);
   }
 
@@ -479,7 +579,7 @@ class ThumbBeatApp {
     this.el.footerProgress.textContent = label;
   }
 
-  handlePhase(phase, sliceIdx, pattern) {
+  handlePhase(phase, sliceIdx, pattern, exactBeat, _totalBeats, notes) {
     if (pattern.id !== this.activePattern.id) {
       this.activePattern = pattern;
     }
@@ -487,8 +587,8 @@ class ThumbBeatApp {
     this.el.mainPieContainer.innerHTML = createPieDiagramSVG(pattern, {
       size: 164,
       activeSlice: sliceIdx,
-      showNeedle: this.engine.isRunning,
-      needlePhase: phase
+      showNeedle: this.engine.isRunning && exactBeat >= 0,
+      needlePhase: Math.max(0, phase)
     });
 
     const chips = this.el.countStrip.querySelectorAll('.count-chip');
@@ -499,6 +599,163 @@ class ThumbBeatApp {
 
     const tapDots = this.el.rightTapDots.querySelectorAll('.t-dot');
     tapDots.forEach((d, idx) => d.classList.toggle('active', idx === sliceIdx));
+
+    this.drawRhythmLane(exactBeat, notes);
+  }
+
+  /**
+   * 다가오는 노트 가로 타임라인 렌더링 (상단: 오른엄지 코발트, 하단: 왼엄지 골드)
+   */
+  drawRhythmLane(exactBeat, notes) {
+    const canvas = this.el.rhythmLane;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    const cw = rect.width;
+    const ch = rect.height;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const isDark = document.body.getAttribute('data-theme') === 'ink';
+    const colLine = isDark ? '#2E3540' : '#D5D1C7';
+    const colCobalt = isDark ? '#6F93C2' : '#1D3557';
+    const colGold = isDark ? '#C2A476' : '#9A7B4F';
+    const colTextOnAccent = '#FFFFFF';
+    const colMuted = isDark ? '#98A0AB' : '#5B626C';
+
+    const hitX = Math.round(cw * 0.16);
+    const rightTrackY = Math.round(ch * 0.34);
+    const leftTrackY = Math.round(ch * 0.72);
+    const visibleBeats = 2.1;
+    const pxPerBeat = (cw - hitX - 24) / visibleBeats;
+
+    // 트랙 수평선
+    ctx.strokeStyle = colLine;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(10, rightTrackY);
+    ctx.lineTo(cw - 10, rightTrackY);
+    ctx.moveTo(10, leftTrackY);
+    ctx.lineTo(cw - 10, leftTrackY);
+    ctx.stroke();
+
+    // 좌측 L / R 라벨
+    ctx.font = '700 10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = colCobalt;
+    ctx.fillText('R', 8, rightTrackY);
+    ctx.fillStyle = colGold;
+    ctx.fillText('L', 8, leftTrackY);
+
+    // 박자 눈금선 (미래 0, 1, 2박)
+    const startBeatGrid = Math.max(0, Math.floor(exactBeat));
+    for (let b = startBeatGrid; b <= startBeatGrid + 3; b++) {
+      const x = hitX + (b - exactBeat) * pxPerBeat;
+      if (x < hitX - 10 || x > cw) continue;
+      ctx.strokeStyle = colLine;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, 6);
+      ctx.lineTo(x, ch - 6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // 타격 기준선 (Hit Line)
+    ctx.strokeStyle = colCobalt;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(hitX, 5);
+    ctx.lineTo(hitX, ch - 5);
+    ctx.stroke();
+
+    ctx.fillStyle = colCobalt;
+    ctx.beginPath();
+    ctx.arc(hitX, rightTrackY, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = colGold;
+    ctx.beginPath();
+    ctx.arc(hitX, leftTrackY, 5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 히트 링 이펙트
+    const nowPerf = performance.now();
+    this.hitPulses = this.hitPulses.filter((p) => nowPerf - p.t < 240);
+    for (const p of this.hitPulses) {
+      const prog = (nowPerf - p.t) / 240;
+      const py = p.hand === 'left' ? leftTrackY : rightTrackY;
+      ctx.strokeStyle = p.hand === 'left' ? colGold : colCobalt;
+      ctx.globalAlpha = 1 - prog;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(hitX, py, 6 + prog * 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    if (!this.engine.isRunning) {
+      ctx.fillStyle = colMuted;
+      ctx.font = '600 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('시작을 누르면 박자 노트가 오른쪽에서 다가옵니다', cw * 0.56, ch * 0.52);
+      ctx.restore();
+      return;
+    }
+
+    // 다가오는 노트 그리기
+    for (const note of notes) {
+      if (note.judged) continue;
+      const deltaBeat = note.exactBeat - exactBeat;
+      if (deltaBeat < -0.25 || deltaBeat > visibleBeats + 0.15) continue;
+
+      const x = hitX + deltaBeat * pxPerBeat;
+      if (note.hand === 'left') {
+        ctx.fillStyle = colGold;
+        ctx.beginPath();
+        ctx.arc(x, leftTrackY, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const label = note.label || '♪';
+        const pillW = Math.max(22, label.length * 10 + 10);
+        const pillH = 20;
+        const rx = x - pillW / 2;
+        const ry = rightTrackY - pillH / 2;
+        const rad = 9;
+        ctx.fillStyle = colCobalt;
+        ctx.beginPath();
+        ctx.moveTo(rx + rad, ry);
+        ctx.lineTo(rx + pillW - rad, ry);
+        ctx.quadraticCurveTo(rx + pillW, ry, rx + pillW, ry + rad);
+        ctx.lineTo(rx + pillW, ry + pillH - rad);
+        ctx.quadraticCurveTo(rx + pillW, ry + pillH, rx + pillW - rad, ry + pillH);
+        ctx.lineTo(rx + rad, ry + pillH);
+        ctx.quadraticCurveTo(rx, ry + pillH, rx, ry + pillH - rad);
+        ctx.lineTo(rx, ry + rad);
+        ctx.quadraticCurveTo(rx, ry, rx + rad, ry);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = colTextOnAccent;
+        ctx.font = '700 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, x, rightTrackY + 0.5);
+      }
+    }
+
+    ctx.restore();
   }
 
   renderFocusPattern(pattern, activeSlice = -1, phase = 0) {
@@ -544,8 +801,12 @@ class ThumbBeatApp {
     this.updateStatsUI(stats);
     this.persistRecords(stats);
 
+    if (result === 'PERFECT' || result === 'GOOD') {
+      this.hitPulses.push({ hand, t: performance.now() });
+    }
+
     const badge = hand === 'left' ? this.el.leftJudgeBadge : this.el.rightJudgeBadge;
-    badge.textContent = result;
+    badge.textContent = result === 'EARLY' ? '조금 빠름' : result;
     badge.className = `judge-badge show ${result.toLowerCase()}`;
     clearTimeout(badge._timer);
     badge._timer = setTimeout(() => {
@@ -554,7 +815,7 @@ class ThumbBeatApp {
 
     if (offsetMs !== null) {
       const sign = offsetMs > 0 ? `+${offsetMs}` : `${offsetMs}`;
-      const hint = Math.abs(offsetMs) <= 15 ? '정확' : offsetMs < 0 ? '빠름' : '느림';
+      const hint = Math.abs(offsetMs) <= 20 ? '정확' : offsetMs < 0 ? '빠름' : '느림';
       this.el.offsetReadout.textContent = `오차: ${sign} ms (${hint})`;
     }
   }

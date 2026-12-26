@@ -1,14 +1,14 @@
 /**
  * AudioContext 시계 동기화 리듬 판정 엔진
- * - 왼엄지(정박) + 오른엄지(박자 쪼개기) 듀얼 판정 / 오른엄지 단독 / 자동 시연 지원
- * - 유한 스테이지(basic7, fruitChallenge) 완주 판정 및 결과 산출 포함
+ * - 모바일 터치/오디오 출력 레이턴시 자동 반영 + 관대한 판정 창(±85ms / ±175ms)
+ * - 다가오는 노트 타임라인 데이터 제공 + 원터치 싱크 측정 지원
  */
 
 import { RHYTHM_PATTERNS, STAGE_PRESETS } from './patterns.js';
 
 export const JUDGE_WINDOWS = {
-  PERFECT: 0.055, // ±55ms
-  GOOD: 0.115     // ±115ms
+  PERFECT: 0.085, // ±85ms
+  GOOD: 0.175     // ±175ms
 };
 
 export class RhythmEngine {
@@ -64,7 +64,7 @@ export class RhythmEngine {
   }
 
   setCalibration(ms) {
-    this.calibrationMs = Math.max(-150, Math.min(150, Number(ms) || 0));
+    this.calibrationMs = Math.max(-180, Math.min(180, Number(ms) || 0));
   }
 
   setHandMode(mode) {
@@ -94,6 +94,27 @@ export class RhythmEngine {
     return RHYTHM_PATTERNS[patIdx] || RHYTHM_PATTERNS[0];
   }
 
+  getNextPattern(beatIndex = null) {
+    const preset = STAGE_PRESETS[this.stageId] || STAGE_PRESETS.basic7;
+    if (this.stageId === 'freeLoop') {
+      return null;
+    }
+    const b = beatIndex !== null ? Math.max(0, beatIndex) : Math.max(0, this.currentBeatIndex);
+    const curSeqIdx = Math.floor(b / preset.beatsPerPattern);
+    const nextSeqIdx = curSeqIdx + 1;
+    if (nextSeqIdx >= preset.sequence.length) return null;
+    return RHYTHM_PATTERNS[preset.sequence[nextSeqIdx]] || null;
+  }
+
+  /**
+   * 현재 시각(출력 지연 반영) 기준 박자 위치
+   */
+  getExactBeat() {
+    if (!this.isRunning) return 0;
+    const heardNow = this.audio.currentTime - this.audio.outputLatency;
+    return (heardNow - this.startAudioTime) / this.beatDuration;
+  }
+
   async start() {
     await this.audio.init();
     this.stop(false);
@@ -103,7 +124,7 @@ export class RhythmEngine {
     this.notes = [];
 
     const now = this.audio.currentTime;
-    this.startAudioTime = now + 0.18 + 4 * this.beatDuration;
+    this.startAudioTime = now + 0.2 + 4 * this.beatDuration;
     this.lastScheduledBeat = -5;
     this.currentBeatIndex = -4;
 
@@ -113,7 +134,8 @@ export class RhythmEngine {
       0,
       STAGE_PRESETS[this.stageId],
       0,
-      this.getTotalStageBeats()
+      this.getTotalStageBeats(),
+      this.getNextPattern(0)
     );
 
     const tick = () => {
@@ -141,7 +163,8 @@ export class RhythmEngine {
     const relTime = now - this.startAudioTime;
     const totalBeats = this.getTotalStageBeats();
 
-    const lookaheadBeat = Math.floor((relTime + 0.25) / bd);
+    // 1. Lookahead 스케줄링 (앞으로 2.6박자 ahead)
+    const lookaheadBeat = Math.floor((relTime + bd * 2.6) / bd);
     while (this.lastScheduledBeat < lookaheadBeat) {
       this.lastScheduledBeat++;
       if (this.lastScheduledBeat < totalBeats) {
@@ -149,7 +172,8 @@ export class RhythmEngine {
       }
     }
 
-    const exactBeat = relTime / bd;
+    // 2. 시각적 위상(출력 지연 보정된 청각 기준)
+    const exactBeat = this.getExactBeat();
     const activeBeat = Math.floor(exactBeat);
     const phase = exactBeat - activeBeat;
 
@@ -160,9 +184,10 @@ export class RhythmEngine {
       } else if (activeBeat < totalBeats) {
         this.callbacks.onCountIn?.(0);
         const pat = this.getCurrentPattern(activeBeat);
+        const nextPat = this.getNextPattern(activeBeat);
         const preset = STAGE_PRESETS[this.stageId];
         const beatInPat = activeBeat % preset.beatsPerPattern;
-        this.callbacks.onPatternChange?.(pat, beatInPat, preset, activeBeat, totalBeats);
+        this.callbacks.onPatternChange?.(pat, beatInPat, preset, activeBeat, totalBeats, nextPat);
       }
     }
 
@@ -172,12 +197,13 @@ export class RhythmEngine {
       for (let i = 0; i < pat.offsets.length; i++) {
         if (phase >= pat.offsets[i]) sliceIdx = i;
       }
-      this.callbacks.onPhase?.(phase, sliceIdx, pat, activeBeat, totalBeats);
+      this.callbacks.onPhase?.(phase, sliceIdx, pat, exactBeat, totalBeats, this.notes);
     } else if (activeBeat < 0) {
-      this.callbacks.onPhase?.(0, -1, this.getCurrentPattern(0), 0, totalBeats);
+      this.callbacks.onPhase?.(0, -1, this.getCurrentPattern(0), exactBeat, totalBeats, this.notes);
     }
 
-    const judgeNow = now - this.calibrationMs / 1000;
+    // 3. 시간 초과 MISS 정리
+    const judgeNow = now - this.audio.outputLatency - this.calibrationMs / 1000;
     for (const note of this.notes) {
       if (!note.judged && judgeNow - note.targetTime > JUDGE_WINDOWS.GOOD) {
         note.judged = true;
@@ -188,16 +214,15 @@ export class RhythmEngine {
       }
     }
 
-    // 유한 스테이지 완료 확인 (마지막 박자 + 판정 유예시간 경과 후 종료)
     if (Number.isFinite(totalBeats)) {
-      const stageEndTime = this.startAudioTime + totalBeats * bd + JUDGE_WINDOWS.GOOD + 0.15;
+      const stageEndTime = this.startAudioTime + totalBeats * bd + this.audio.outputLatency + JUDGE_WINDOWS.GOOD + 0.15;
       if (now >= stageEndTime) {
         this.stop(true, 'completed');
         return;
       }
     }
 
-    if (this.notes.length > 160) {
+    if (this.notes.length > 220) {
       this.notes = this.notes.filter((n) => !n.judged || now - n.targetTime < 2);
     }
   }
@@ -228,7 +253,9 @@ export class RhythmEngine {
         id: `L-${beatIdx}`,
         hand: 'left',
         beatIdx,
+        exactBeat: beatIdx,
         sliceIdx: 0,
+        label: '●',
         targetTime: beatTime,
         judged: false,
         result: null
@@ -247,7 +274,10 @@ export class RhythmEngine {
         id: `R-${beatIdx}-${idx}`,
         hand: 'right',
         beatIdx,
+        exactBeat: beatIdx + off,
         sliceIdx: idx,
+        label: pat.fruit.syllables[idx] || '♪',
+        emoji: idx === 0 ? pat.fruit.emoji : '',
         targetTime,
         judged: false,
         result: null
@@ -271,8 +301,9 @@ export class RhythmEngine {
       return null;
     }
 
-    const calibratedNow = now - this.calibrationMs / 1000;
+    const calibratedNow = now - this.audio.outputLatency - this.calibrationMs / 1000;
 
+    // 판정 윈도우 안에 들어온 가장 이른(targetTime이 앞선) 미판정 노트 매칭
     let bestNote = null;
     let bestAbsDiff = Infinity;
     let signedDiff = 0;
@@ -281,19 +312,26 @@ export class RhythmEngine {
       if (note.judged || note.hand !== hand) continue;
       const diff = calibratedNow - note.targetTime;
       const absDiff = Math.abs(diff);
-      if (absDiff < bestAbsDiff) {
+      if (absDiff <= JUDGE_WINDOWS.GOOD && absDiff < bestAbsDiff) {
         bestAbsDiff = absDiff;
         signedDiff = diff;
         bestNote = note;
       }
     }
 
-    if (!bestNote || bestAbsDiff > JUDGE_WINDOWS.GOOD) {
+    // 노트를 맞추기 전 너무 일찍 누른 경우: 콤보 깨지 않고 깨끗한 악기 소리만 재생
+    if (!bestNote) {
       if (hand === 'left') this.audio.playLeftBeat();
       else this.audio.playRightTap(false);
       if (this.currentBeatIndex < 0) return null;
-      this.applyJudgment(hand, 'MISS', null, null);
-      return { hand, result: 'MISS', offsetMs: null };
+      this.callbacks.onJudge?.({
+        hand,
+        result: 'EARLY',
+        offsetMs: null,
+        note: null,
+        stats: { ...this.stats }
+      });
+      return { hand, result: 'EARLY', offsetMs: null };
     }
 
     bestNote.judged = true;
@@ -320,12 +358,9 @@ export class RhythmEngine {
       this.stats.good++;
       this.stats.combo++;
       this.stats.score += 60 + Math.min(25, this.stats.combo);
-    } else {
+    } else if (result === 'MISS') {
       this.stats.miss++;
       this.stats.combo = 0;
-      if (!note) {
-        this.audio.playMiss();
-      }
     }
 
     if (this.stats.combo > this.stats.maxCombo) {

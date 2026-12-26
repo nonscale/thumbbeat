@@ -392,6 +392,7 @@ body {
 .judge-badge.perfect { color: var(--judge-perfect); }
 .judge-badge.good { color: var(--judge-good); }
 .judge-badge.miss { color: var(--judge-miss); }
+.judge-badge.early { color: var(--ink-secondary); }
 
 .pad-footer {
   display: flex;
@@ -535,6 +536,36 @@ body {
   font-weight: 800;
   color: var(--accent-cobalt);
   border-radius: var(--radius-lg);
+}
+
+.next-pattern-badge {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 5;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--accent-gold-soft);
+  border: 1px solid var(--accent-gold);
+  color: var(--ink-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lane-wrap {
+  height: 60px;
+  flex-shrink: 0;
+  background: var(--surface-bg);
+  border: 1px solid var(--line-muted);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  position: relative;
+}
+
+.rhythm-lane {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 body[data-theme="ink"] .countin-overlay {
@@ -872,15 +903,49 @@ body[data-theme="ink"] .countin-overlay {
   justify-content: flex-end;
 }
 
+.sync-desc {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.sync-status {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  color: var(--accent-cobalt);
+}
+
+.sync-tap-area {
+  width: 100%;
+  height: 92px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--accent-cobalt);
+  background: var(--accent-cobalt-soft);
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sync-tap-area:active {
+  transform: scale(0.985);
+}
+
 /* 모바일 가로모드 컴팩트 조정 */
 @media (max-height: 440px) {
-  .app-shell { gap: 5px; padding: 5px 8px; }
-  .top-bar { min-height: 38px; padding: 4px 8px; }
+  .app-shell { gap: 4px; padding: 4px 8px; }
+  .top-bar { min-height: 36px; padding: 3px 8px; }
   .brand-title { display: none; }
   .stage-progress-row { display: none; }
-  .focus-card { padding: 8px 12px; gap: 10px; }
+  .focus-card { padding: 6px 12px; gap: 10px; }
   .pattern-tip { display: none; }
-  .main-note-container .note-svg { width: 120px; height: 48px; }
+  .main-note-container .note-svg { width: 112px; height: 44px; }
+  .main-pie-container .pie-svg { width: 96px; height: 96px; }
   .mini-pattern-card .note-svg { display: none; }
-  .pad-core { width: 92px; }
+  .lane-wrap { height: 50px; }
+  .pad-core { width: 88px; }
 }
