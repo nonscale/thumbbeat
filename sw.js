@@ -1,4 +1,4 @@
-const CACHE_NAME = 'thumbbeat-v2';
+const CACHE_NAME = 'thumbbeat-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -28,8 +28,18 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// 네트워크 우선 전략: 온라인 시 항상 최신 버전 반영, 오프라인 시 캐시 사용
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });

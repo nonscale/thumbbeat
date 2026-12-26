@@ -40,7 +40,7 @@
           <span class="stat-label">BPM</span>
           <div class="bpm-stepper">
             <button id="bpmDownBtn" class="icon-mini-btn" type="button" aria-label="BPM 감소">−</button>
-            <strong id="bpmValue">76</strong>
+            <strong id="bpmValue">56</strong>
             <button id="bpmUpBtn" class="icon-mini-btn" type="button" aria-label="BPM 증가">+</button>
           </div>
         </div>
@@ -141,7 +141,10 @@
             <span>MISS <strong id="missCount">0</strong></span>
             <span>정확도 <strong id="accuracyRate">100%</strong></span>
           </div>
-          <div id="offsetReadout" class="offset-readout">타이밍 오차: -- ms</div>
+          <div class="footer-right">
+            <span id="footerProgress" class="footer-progress">0 / 84박</span>
+            <span id="offsetReadout" class="offset-readout">오차: -- ms</span>
+          </div>
         </div>
       </section>
 

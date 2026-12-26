@@ -16,7 +16,7 @@ export class RhythmEngine {
     this.audio = audio;
     this.callbacks = callbacks;
 
-    this.bpm = 76;
+    this.bpm = 56;
     this.calibrationMs = 0;
     this.handMode = 'dual'; // 'dual' | 'rightOnly' | 'demo'
     this.stageId = 'basic7';
@@ -60,7 +60,7 @@ export class RhythmEngine {
   }
 
   setBpm(bpm) {
-    this.bpm = Math.max(40, Math.min(160, Number(bpm) || 76));
+    this.bpm = Math.max(30, Math.min(160, Number(bpm) || 56));
   }
 
   setCalibration(ms) {

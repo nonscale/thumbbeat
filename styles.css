@@ -707,6 +707,18 @@ body[data-theme="ink"] .countin-overlay {
   font-variant-numeric: tabular-nums;
 }
 
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.footer-progress {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--accent-cobalt);
+}
+
 .offset-readout {
   font-variant-numeric: tabular-nums;
   font-weight: 600;

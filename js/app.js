@@ -99,6 +99,7 @@ class ThumbBeatApp {
       goodCount: document.getElementById('goodCount'),
       missCount: document.getElementById('missCount'),
       accuracyRate: document.getElementById('accuracyRate'),
+      footerProgress: document.getElementById('footerProgress'),
       offsetReadout: document.getElementById('offsetReadout'),
 
       settingsModal: document.getElementById('settingsModal'),
@@ -148,7 +149,11 @@ class ThumbBeatApp {
   }
 
   applySavedSettings() {
-    const bpm = this.saved.bpm || 76;
+    let bpm = this.saved.bpm || 56;
+    if ((this.saved.balanceVersion || 1) < 2) {
+      bpm = 56;
+      this.saveState({ bpm, balanceVersion: 2 });
+    }
     const rawStage = this.saved.stageId || 'basic7';
     const stageId = STAGE_PRESETS[rawStage] ? rawStage : 'basic7';
     const patIdx = this.saved.selectedPatternIndex || 0;
@@ -225,7 +230,7 @@ class ThumbBeatApp {
     });
 
     const changeBpm = (delta) => {
-      const next = Math.max(40, Math.min(160, this.engine.bpm + delta));
+      const next = Math.max(30, Math.min(160, this.engine.bpm + delta));
       this.engine.setBpm(next);
       this.el.bpmValue.textContent = next;
       this.saveState({ bpm: next });
@@ -463,12 +468,15 @@ class ThumbBeatApp {
     if (!Number.isFinite(totalBeats)) {
       this.el.stageProgressFill.style.width = '100%';
       this.el.stageProgressText.textContent = '무한 반복';
+      this.el.footerProgress.textContent = '무한 반복';
       return;
     }
     const clamped = Math.max(0, Math.min(totalBeats, currentBeat));
     const pct = Math.round((clamped / totalBeats) * 100);
     this.el.stageProgressFill.style.width = `${pct}%`;
-    this.el.stageProgressText.textContent = `${clamped} / ${totalBeats}박`;
+    const label = `${clamped} / ${totalBeats}박`;
+    this.el.stageProgressText.textContent = label;
+    this.el.footerProgress.textContent = label;
   }
 
   handlePhase(phase, sliceIdx, pattern) {
@@ -547,7 +555,7 @@ class ThumbBeatApp {
     if (offsetMs !== null) {
       const sign = offsetMs > 0 ? `+${offsetMs}` : `${offsetMs}`;
       const hint = Math.abs(offsetMs) <= 15 ? '정확' : offsetMs < 0 ? '빠름' : '느림';
-      this.el.offsetReadout.textContent = `타이밍 오차: ${sign} ms (${hint})`;
+      this.el.offsetReadout.textContent = `오차: ${sign} ms (${hint})`;
     }
   }
 

@@ -154,18 +154,24 @@ export const STAGE_PRESETS = {
   basic7: {
     id: 'basic7',
     title: '기본 7분할 코스',
-    subtitle: '7가지 핵심 박자 분할 순차 완주 (28박)',
+    subtitle: '전반 2마디 집중 + 후반 연속 돌파 (84박)',
     beatsPerPattern: 4,
     loop: false,
-    sequence: [0, 1, 2, 3, 4, 5, 6]
+    sequence: [
+      0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+      0, 1, 2, 3, 4, 5, 6
+    ]
   },
   fruitChallenge: {
     id: 'fruitChallenge',
     title: '과일 리듬 챌린지',
-    subtitle: '과일 음절과 음표를 읽으며 8종 콤보 도전 (24박)',
-    beatsPerPattern: 2,
+    subtitle: '과일 음절과 음표를 읽으며 8종 콤보 도전 (80박)',
+    beatsPerPattern: 4,
     loop: false,
-    sequence: [0, 1, 3, 1, 5, 6, 2, 7, 4, 2, 4, 7]
+    sequence: [
+      0, 1, 0, 1, 3, 1, 5, 6, 2, 7,
+      4, 3, 5, 6, 2, 4, 7, 2, 4, 7
+    ]
   },
   freeLoop: {
     id: 'freeLoop',
