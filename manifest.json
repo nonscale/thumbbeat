@@ -1,0 +1,18 @@
+{
+  "name": "ThumbBeat - 양엄지 원형 박자 & 과일 리듬",
+  "short_name": "ThumbBeat",
+  "description": "왼엄지 정박, 오른엄지 박자 쪼개기 & 과일 리듬 트레이닝 게임",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#F5F4EF",
+  "theme_color": "#1D3557",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

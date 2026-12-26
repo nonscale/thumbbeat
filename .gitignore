@@ -1,0 +1,7 @@
+*.bak
+.archive_30days/
+node_modules/
+ios/
+android/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+{
+  "appId": "com.thumbbeat.rhythm",
+  "appName": "ThumbBeat",
+  "webDir": ".",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "ios": {
+    "contentInset": "always"
+  }
+}
